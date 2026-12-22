@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; connect-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; object-src 'none'; base-uri 'none'; form-action 'none'"
+    />
+    <title>3G Studio Web · Good Graph Generate</title>
+    <link rel="icon" href="./logo.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="./studio.css" />
+    <script type="module" src="./app.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="titlebar flex">
+        <img src="./logo.svg" width="31" height="31" alt="" />
+        <strong class="brand">3G Studio <small>Web</small></strong>
+        <span id="file" class="tag">예제 데이터</span>
+        <span class="grow"></span>
+        <button
+          id="undo"
+          class="flat"
+          data-icon="undo"
+          title="실행 취소 (Ctrl+Z)"
+          aria-label="실행 취소"
+          disabled
+        ></button>
+        <button
+          id="redo"
+          class="flat"
+          data-icon="redo"
+          title="다시 실행 (Ctrl+Y)"
+          aria-label="다시 실행"
+          disabled
+        ></button>
+        <button id="designSave" data-icon="palette">디자인 저장</button>
+        <button id="designLoad" data-icon="folder">디자인 불러오기</button>
+        <button id="excel" data-icon="sheet">Excel 저장</button>
+        <button id="image" class="primary" data-icon="download">
+          이미지 저장
+        </button>
+        <button
+          id="more"
+          class="flat"
+          data-icon="more"
+          title="더 보기"
+          aria-label="더 보기"
+        ></button>
+      </div>
+      <div class="ribbon flex">
+        <button id="new" data-icon="new" title="빈 표로 새로 만들기">
+          새로 만들기
+        </button>
+        <button id="open" data-icon="folder" title="Excel 열기 (Ctrl+O)">
+          불러오기
+        </button>
+        <button id="paste" data-icon="paste" title="표 붙여넣기 (Ctrl+V)">
+          붙여넣기
+        </button>
+        <i class="vline"></i>
+        <div id="kinds" class="flex"></div>
+        <i class="vline"></i>
+        <label class="styles"
+          ><span data-icon="palette">디자인</span
+          ><select id="theme" aria-label="디자인 테마"></select
+        ></label>
+        <button id="reset" class="flat" data-icon="sliders">초기화</button>
+        <span class="grow"></span>
+        <button id="mode" title="연산 설정">
+          <span class="dot"></span>내 PC에서 처리
+          <span id="modeLabel">균형</span>
+        </button>
+      </div>
+    </header>
+    <main>
+      <aside id="settings">
+        <nav id="tabs" class="flex" aria-label="그래프 설정"></nav>
+        <div id="panel"></div>
+      </aside>
+      <section id="work">
+        <div class="previewTop flex">
+          <button id="mobile" class="flat" data-icon="sliders">설정</button>
+          <strong data-icon="chart">그래프 미리보기</strong>
+          <span id="count" class="grow muted">3개 계열　·　12개 항목</span>
+          <label class="check"
+            ><input id="auto" type="checkbox" checked />자동 미리보기</label
+          >
+          <button id="refresh" class="flat" title="미리보기 새로고침 (F5)">
+            새로고침
+          </button>
+          <button id="size" class="flat" title="크기 및 해상도">
+            25.4 × 13.97 cm　·　300 DPI
+          </button>
+          <button
+            id="expand"
+            class="flat"
+            data-icon="expand"
+            title="데이터 표 접기/펼치기 (F11)"
+            aria-label="데이터 표 접기/펼치기"
+          ></button>
+        </div>
+        <div class="preview">
+          <div id="plot">
+            <img
+              id="welcome"
+              src="./example.png"
+              alt="월별 예제 그래프"
+            /><canvas id="canvas" hidden aria-label="그래프 미리보기"></canvas>
+            <div id="empty" hidden></div>
+          </div>
+          <div class="status flex">
+            <span id="busy" class="spinner"></span
+            ><span id="notice" role="status" class="grow"
+              >그래프 엔진 준비 중</span
+            ><button id="retry" hidden>다시 시작</button>
+          </div>
+        </div>
+        <div
+          id="split"
+          role="separator"
+          aria-label="데이터 표 높이 조절"
+          tabindex="0"
+        ></div>
+        <div class="dataTop flex">
+          <span data-icon="sheet" class="sheeticon"></span>
+          <select id="sheets" aria-label="시트"></select>
+          <input
+            id="area"
+            title="범위를 입력하고 Enter (A1:D20, A:D, 1:20)"
+            aria-label="셀 범위"
+            value="A1:D13"
+          />
+          <select id="orient" aria-label="데이터 방향">
+            <option>열 기준</option>
+            <option>행 기준</option>
+          </select>
+          <label class="check"
+            ><input id="header" type="checkbox" checked />첫 줄 이름</label
+          >
+          <span class="grow"></span><label for="axis" class="muted">X축</label>
+          <select id="axis" aria-label="X축"></select
+          ><button id="pickY">Y계열 3</button>
+        </div>
+        <div id="table" tabindex="0" role="grid" aria-label="데이터 표">
+          <div id="scroll"><div id="spacer"></div></div>
+          <div id="cells"></div>
+          <input id="editor" aria-label="셀 편집" hidden autocomplete="off" />
+        </div>
+      </section>
+    </main>
+    <input type="file" id="workbook" accept=".xlsx,.xlsm" hidden />
+    <input type="file" id="design" accept=".json" hidden />
+    <dialog id="dialog">
+      <div class="dialogHead flex">
+        <h2 class="grow"></h2>
+        <button aria-label="닫기" id="close" class="flat">×</button>
+      </div>
+      <div id="dialogBody"></div>
+    </dialog>
+    <div id="drop" hidden>Excel 파일을 여기에 놓으세요</div>
+    <noscript>JavaScript가 필요합니다.</noscript>
+  </body>
+</html>
