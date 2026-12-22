@@ -20,7 +20,7 @@ from data_io import (
     letter,
 )
 from renderer import render, register_fonts, font_stack, dimensions
-from sheet_store import EditedSheet, NumericSheet, Sheet, cell, ROWS, COLS
+from sheet_store import EditedSheet, NumericSheet, Sheet, cell
 from session import RenderSession
 from excel_export import save_excel
 
@@ -64,6 +64,14 @@ def active_columns():
     return sorted({i for row in table for i, v in enumerate(row) if v not in (None, "")})
 
 
+def equal_axis_value(a, b):
+    # An unselected duplicate time column can stay as text in the Excel copy.
+    if a == b:
+        return True
+    value = number(a)
+    return value is not None and value == number(b)
+
+
 def cols(s):
     l, t, r, b = s["box"]
     if s["rows"] and b - t >= 16384:
@@ -87,10 +95,15 @@ def cols(s):
                     continue
                 if isinstance(table, NumericSheet):
                     same = np.array_equal(table.column(col, t, b), table.column(j, t, b))
-                elif isinstance(table, Sheet):
-                    same = t == 1 and getattr(table, "identical", {}).get(j) == col
+                elif isinstance(table, Sheet) and t == 1 and table.identical.get(j) == col:
+                    same = True
+                elif isinstance(table, Sheet) and b - t > 50000:
+                    same = False
                 else:
-                    same = all(row[j] == row[col] for row in table[t:b])
+                    same = all(
+                        equal_axis_value(cell(table, y, col), cell(table, y, j))
+                        for y in range(t, b)
+                    )
                 if same:
                     dup.append(i)
     ys = [i for i in active if i != x and i not in dup]

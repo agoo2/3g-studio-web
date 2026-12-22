@@ -31,6 +31,8 @@ Good Graph Generate v1.6의 그래프 엔진과 Excel 처리 모듈을 브라우
 
 PC 소스와 이 저장소는 서로 독립적입니다. 데스크톱 개발 환경에서 `python dev/sync.py ../source`를 실행하면 렌더러, 표 처리, Excel 내보내기, 미리보기 엔진, 아이콘 및 기본값을 갱신하고 웹용 최적화를 적용합니다. 새 UI나 설정은 웹에도 연결하고 테스트한 뒤 배포해야 합니다. main 브랜치 루트가 배포 대상입니다.
 
+Node.js와 Chrome이 있는 개발 환경에서는 `npm install --no-save playwright` 후 `node dev/smoke.cjs`로 로컬 주소를 테스트할 수 있습니다. 마지막에 배포 URL을 인자로 주면 공개 페이지에서 같은 예제 테스트를 수행합니다.
+
 ## 포함된 소프트웨어
 
 - [Pyodide 0.29.3 소스](https://github.com/pyodide/pyodide/tree/0.29.3) 및 [MPL 2.0](vendor/PYODIDE-LICENSE.txt), [CPython](vendor/PYTHON-LICENSE.txt)
