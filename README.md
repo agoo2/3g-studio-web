@@ -2,7 +2,15 @@
 
 [브라우저에서 3G Studio 열기](https://agoo2.github.io/3g-studio-web/)
 
-Good Graph Generate v1.6의 그래프 엔진과 Excel 처리 모듈을 브라우저에서 실행하는 웹 버전입니다. 최신 데스크톱 Chrome 또는 Edge를 권장합니다. 첫 실행에는 Python과 그래프 모듈, 글꼴 등 약 39 MB를 내려받습니다.
+Good Graph Generate v1.7의 그래프 엔진과 Excel 처리 모듈을 브라우저에서 실행하는 웹 버전입니다. 최신 데스크톱 Chrome 또는 Edge를 권장합니다. 첫 실행에는 Python과 그래프 모듈, 글꼴 등 약 39 MB를 내려받습니다.
+
+## 디자인 형식
+
+**디자인 불러오기 → 내 PC에서 찾기**로 저장한 JSON 파일을 엽니다. **형식 불러오기**에서 **1. 진동저감량** 또는 **2. 삽입손실**을 선택하면 현재 표와 X·Y 선택을 유지하며 설정만 바뀝니다. 처음 등록한 두 형식은 로그 X축을 사용하므로 주파수처럼 양수인 숫자 열을 X축으로 선택하세요. 실행 취소는 Ctrl+Z입니다.
+
+**디자인 저장 → 내 PC에 저장**은 개인용 JSON 파일을 만듭니다. **GitHub에 덮어쓰기**는 저장소 소유자가 선택한 한 형식을 바꾸는 기능입니다. 대상 형식을 선택하고 기존 제목, 새 제목, 공개할 JSON을 검토하세요. 제목과 계열 표시 이름 등은 공개 저장소와 변경 기록에 남습니다. 원본 Excel 파일과 셀 데이터는 업로드하지 않습니다.
+
+소유자가 [GitHub에서 발급한 Fine-grained token](https://github.com/settings/personal-access-tokens/new)을 사용합니다. 유효 기간은 짧게 지정하고 Repository access에서 **Only select repositories → agoo2/3g-studio-web**, Repository permissions에서 **Contents → Read and write**를 선택하세요. 이 권한은 해당 저장소 전체 콘텐츠에 적용됩니다. 다른 사람과 공유하지 마세요. 앱은 토큰을 보관하지 않으며 해당 저장 요청에서 GitHub API로만 보냅니다. 다른 사용자는 Pages 배포 완료 후 새로고침하면 변경된 형식을 볼 수 있습니다.
 
 ## 첫 그래프 만들기
 
@@ -29,7 +37,7 @@ Good Graph Generate v1.6의 그래프 엔진과 Excel 처리 모듈을 브라우
 
 정적 웹 앱입니다. 로컬 테스트는 이 디렉터리에서 `python -m http.server 8080 --bind 127.0.0.1`을 실행한 뒤 [로컬 미리보기](http://127.0.0.1:8080/)를 엽니다. 브라우저 보안상 파일을 직접 두 번 클릭하면 Worker를 시작할 수 없습니다.
 
-PC 소스와 이 저장소는 서로 독립적입니다. 데스크톱 개발 환경에서 `python dev/sync.py ../source`를 실행하면 렌더러, 표 처리, Excel 내보내기, 미리보기 엔진, 아이콘 및 기본값을 갱신하고 웹용 최적화를 적용합니다. 새 UI나 설정은 웹에도 연결하고 테스트한 뒤 배포해야 합니다. main 브랜치 루트가 배포 대상입니다.
+PC 개발 폴더의 `source/build.ps1`은 GitHub에서 최신 형식을 받은 후 공통 엔진, 기본 설정, 형식 목록, 아이콘, 예제를 동기화합니다. PC 실행 파일과 웹 앱 테스트에 통과하면 변경된 웹 파일을 main에 올리고 GitHub Pages의 배포 결과를 확인합니다. PC의 새 화면과 조작 기능은 웹 UI에도 연결해야 합니다. 웹에서 저장한 형식은 다음 PC 빌드에 포함되며 기존 실행 파일은 오프라인으로 사용할 수 있습니다.
 
 Node.js와 Chrome이 있는 개발 환경에서는 `npm install --no-save playwright` 후 `node dev/smoke.cjs`로 로컬 주소를 테스트할 수 있습니다. 마지막에 배포 URL을 인자로 주면 공개 페이지에서 같은 예제 테스트를 수행합니다.
 

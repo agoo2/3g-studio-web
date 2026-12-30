@@ -22,11 +22,15 @@ from renderer import (
 )
 from data_io import DEMO, defaults, prepare
 from ui_style import paths
+from design_library import VERSION, LIBRARY, DESIGN_MENU
 
 register_fonts()
 base = defaults()
 base.update(box=[1, 1, 4, len(DEMO)], show_y=True)
 info = dict(
+    version=VERSION,
+    presets=LIBRARY,
+    designMenu=DESIGN_MENU,
     demo=DEMO,
     defaults=defaults(),
     icons=paths,

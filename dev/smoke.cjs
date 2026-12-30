@@ -59,14 +59,12 @@ async function check() {
     assert.deepEqual([...png.subarray(1, 4)], [80, 78, 71]);
     const xlsx = await download("excel");
     assert.equal(xlsx.toString("ascii", 0, 2), "PK");
-    await page
-      .locator("#workbook")
-      .setInputFiles({
-        name: "sample.xlsx",
-        mimeType:
-          "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        buffer: xlsx,
-      });
+    await page.locator("#workbook").setInputFiles({
+      name: "sample.xlsx",
+      mimeType:
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      buffer: xlsx,
+    });
     await page.waitForFunction(
       () =>
         document.getElementById("file").textContent === "sample.xlsx" &&
@@ -78,12 +76,32 @@ async function check() {
       await page.locator("#choices input[aria-label^=E]").isChecked(),
       false,
     );
+    await page.click("#designLoad");
+    assert.equal(await page.locator("#dialog .action").count(), 2);
+    await page.locator("#dialog .action").nth(1).click();
+    await page.waitForSelector("#designBack");
+    const presets = await page.locator("#dialog .action").allTextContents();
+    assert.ok(
+      presets[0].includes("진동저감량") && presets[1].includes("삽입손실"),
+    );
+    assert.ok(presets.every((text) => !text.includes("다시 불러오기")));
+    await page.locator("#dialog .action").first().click();
+    await page.waitForFunction(() =>
+      document.getElementById("designLoad").title.includes("진동저감량"),
+    );
+    assert.equal(await page.inputValue("#area"), "A1:F4");
+    await page.click("#designSave");
+    assert.match(
+      await page.locator("#dialogBody").innerText(),
+      /GitHub에 덮어쓰기/,
+    );
+    await page.click("#close");
     assert.deepEqual(requests.slice(initial), []);
     assert.deepEqual(errors, []);
     console.log(
       "OK",
       url,
-      "Pasted cells, original log ticks, stroke, PNG, Excel round trip and no data requests.",
+      "Pasted cells, original log ticks, stroke, PNG, Excel round trip, shared formats and no data requests.",
     );
   } finally {
     await browser.close();

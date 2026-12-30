@@ -1,0 +1,80 @@
+{
+  "format": "3G Studio design",
+  "version": 3,
+  "order": [
+    "B",
+    "C",
+    "E",
+    "F"
+  ],
+  "settings": {
+    "kind": "꺾은선",
+    "theme": "사이언티픽",
+    "palette": "저널",
+    "font": "Paperlogy",
+    "size": 9,
+    "title": "A-Weight   진동저감량",
+    "show_title": true,
+    "show_x": true,
+    "show_y": true,
+    "xtitle": "Frequency (Hz)",
+    "ytitle": "Vibration Level (dB)",
+    "y2title": "보조 Y축 제목",
+    "legend": true,
+    "position": "자동",
+    "labels": false,
+    "gridx": true,
+    "gridy": true,
+    "gridstyle": "파선",
+    "rotate": 0,
+    "xticks": "자동 생성",
+    "xlogticks": "원본 데이터",
+    "xcustom": "",
+    "xformat": "일반 숫자",
+    "xdensity": "자동",
+    "xevery": 2,
+    "xautoangle": true,
+    "xgrid": "표시 눈금",
+    "logx": true,
+    "logy": false,
+    "xmin": "",
+    "xmax": "",
+    "xstep": "",
+    "ymin": "",
+    "ymax": "",
+    "ystep": "",
+    "lw": 0.9,
+    "marker": "원",
+    "trend": "없음",
+    "degree": 2,
+    "equation": true,
+    "error": "없음",
+    "errval": 1.0,
+    "bg": "#FFFFFF",
+    "fg": "#172842",
+    "gridcolor": "#DBE3EF",
+    "width": 15.0,
+    "height": 12.0,
+    "unit": "cm",
+    "dpi": 300,
+    "transparent": false,
+    "options": {
+      "B": {
+        "lw": 0.9,
+        "name": ""
+      },
+      "C": {
+        "name": ""
+      },
+      "D": {
+        "name": ""
+      },
+      "E": {
+        "name": ""
+      },
+      "F": {
+        "name": ""
+      }
+    }
+  }
+}

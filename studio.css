@@ -703,7 +703,41 @@ dialog::backdrop {
 }
 #dialogBody {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 11px;
+}
+#dialogBody .revision {
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+  background: var(--pale);
+  border-radius: 8px;
+  padding: 14px;
+  overflow-wrap: anywhere;
+}
+#dialogBody .revision strong,
+#dialogBody a,
+#dialogBody summary {
+  color: var(--blue);
+}
+#dialogBody summary {
+  cursor: pointer;
+}
+#dialogBody pre {
+  max-height: 150px;
+  overflow: auto;
+  padding: 12px;
+  background: var(--desk);
+  font-size: 12px;
+}
+#designBack {
+  justify-self: start;
+}
+#publishStatus:empty {
+  display: none;
+}
+#publishStatus {
+  color: #b13436;
 }
 #dialogBody p {
   margin: 0;

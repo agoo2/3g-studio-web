@@ -1,4 +1,7 @@
 import catalog from "./catalog.js";
+import { currentPreset, replacePreset } from "./github-design.js";
+document.title = "3G Studio Web " + catalog.version + " · Good Graph Generate";
+document.querySelector(".brand small").textContent = "Web " + catalog.version;
 import { createGrid, address, bounds, letter, column } from "./grid.js";
 const $ = (id) => document.getElementById(id),
   clone = structuredClone;
@@ -105,8 +108,12 @@ function modal(title, body) {
   if (!d.open) d.showModal();
 }
 function close() {
+  if ($("ownerToken")) $("ownerToken").value = "";
   $("dialog").close();
 }
+$("dialog").addEventListener("cancel", () => {
+  if ($("ownerToken")) $("ownerToken").value = "";
+});
 function message(title, text) {
   modal(
     title,
@@ -140,7 +147,7 @@ function menu(title, actions) {
   );
   if (
     window.showSaveFilePicker &&
-    ["더 보기", "Excel 사본 저장", "이미지 저장"].includes(title)
+    ["더 보기", "Excel 사본 저장", "이미지 저장", "디자인 저장"].includes(title)
   ) {
     $("dialogBody").insertAdjacentHTML(
       "beforeend",
@@ -1131,7 +1138,7 @@ function panel() {
   if (tab === 3) {
     $("localFonts").onclick = connectFonts;
     $("ds").onclick = designSave;
-    $("dl").onclick = () => $("design").click();
+    $("dl").onclick = chooseDesign;
     $("sizing").onclick = showSize;
   }
   host.querySelectorAll("[data-k]").forEach((el) => {
@@ -1225,7 +1232,7 @@ function dimensions({ unit, width, height, dpi }) {
     throw Error("가로와 세로의 비율이나 크기를 조정하세요.");
   return [Math.round(w * dpi), Math.round(h * dpi)];
 }
-function designLoad(text) {
+function parseDesign(text) {
   if (!text) throw Error("자동 저장된 디자인이 없습니다.");
   const raw = JSON.parse(text.replace(/^\uFEFF/, ""));
   const issue = () => {
@@ -1335,6 +1342,10 @@ function designLoad(text) {
       : opts;
   if (!catalog.fonts.includes(obj.font)) obj.font = "맑은 고딕";
   dimensions(obj);
+  return obj;
+}
+function designLoad(text) {
+  const obj = parseDesign(text);
   remember();
   Object.assign(s, obj);
   sync();
@@ -1370,7 +1381,179 @@ async function write(target, name, data, type) {
     throw err;
   }
 }
-async function designSave() {
+// Keep the two public style files separate from the generated engine catalog.
+// No workbook information is needed to fetch, display, or choose a preset.
+const library = new Map();
+async function fetchPreset(entry) {
+  try {
+    const result = await fetch("./presets/" + entry.file, {
+      cache: "no-store",
+      credentials: "omit",
+    });
+    if (!result.ok) throw Error();
+    const text = await result.text();
+    const raw = JSON.parse(text);
+    if (raw.format !== "3G Studio design" || !raw.settings) throw Error();
+    library.set(entry.file, text);
+  } catch {
+    // A temporary Pages error must not disable local design files.
+    return false;
+  }
+  return true;
+}
+let libraryReady = Promise.all(catalog.presets.map(fetchPreset));
+function withBack(fn) {
+  const b = document.createElement("button");
+  b.className = "flat";
+  b.id = "designBack";
+  b.textContent = "이전";
+  b.onclick = fn;
+  $("dialogBody").append(b);
+}
+function chooseDesign() {
+  menu("디자인 불러오기", [
+    [...catalog.designMenu[0], () => $("design").click()],
+    [...catalog.designMenu[1], () => pickPreset(false)],
+  ]);
+}
+function designSave() {
+  menu("디자인 저장", [
+    ["내 PC에 저장", "현재 디자인을 JSON 파일로 저장합니다.", saveLocalDesign],
+    [
+      "GitHub에 덮어쓰기",
+      "등록된 형식을 변경합니다. 저장소 소유자 전용",
+      () => pickPreset(true),
+    ],
+  ]);
+}
+async function pickPreset(writing) {
+  await libraryReady;
+  menu(
+    writing ? "덮어쓸 형식 선택" : "형식 불러오기",
+    catalog.presets.map((entry) => {
+      const text = library.get(entry.file);
+      const style = text && JSON.parse(text).settings;
+      const detail = style
+        ? [
+            style.kind,
+            style.logx ? "로그 X축" : "선형 X축",
+            style.width + " × " + style.height + " " + style.unit,
+          ].join("  ·  ")
+        : "형식 다시 불러오기";
+      return [
+        entry.name,
+        detail,
+        async () => {
+          if (writing) return confirmPreset(entry);
+          if (!text && !(await fetchPreset(entry)))
+            throw Error("형식을 불러오지 못했습니다. 연결 상태를 확인하세요.");
+          designLoad(library.get(entry.file));
+          $("designLoad").title = "최근 적용한 디자인 · " + entry.name;
+        },
+      ];
+    }),
+  );
+  withBack(writing ? designSave : chooseDesign);
+}
+async function confirmPreset(entry) {
+  const text = serialize();
+  parseDesign(text);
+  const style = JSON.parse(text).settings;
+  const describe = (v) =>
+    v.title +
+    "  ·  " +
+    v.kind +
+    "  ·  " +
+    v.width +
+    " × " +
+    v.height +
+    " " +
+    v.unit;
+  modal(
+    "GitHub에 덮어쓰기",
+    '<p id="checkingPreset">기존 형식을 확인하고 있습니다.</p>',
+  );
+  const marker = $("checkingPreset");
+  let latest;
+  try {
+    latest = await currentPreset(entry.file);
+  } catch (err) {
+    if (marker.isConnected && $("dialog").open) {
+      marker.textContent = err.message || "GitHub 연결을 확인하세요.";
+      withBack(() => pickPreset(true));
+    }
+    return;
+  }
+  if (!marker.isConnected || !$("dialog").open) return;
+  const old = JSON.parse(latest.text).settings;
+  modal(
+    "GitHub에 덮어쓰기",
+    '<div class="revision"><strong>' +
+      html(entry.name) +
+      "</strong><span>기존　" +
+      html(describe(old)) +
+      "</span><span>변경　" +
+      html(describe(style)) +
+      "</span></div>" +
+      "<p>그래프 제목, 축 이름, 계열 표시 이름 등 디자인 설정이 공개 저장소와 변경 기록에 남습니다. 표의 셀 값과 Excel 파일은 전송하지 않습니다.</p>" +
+      "<details><summary>공개할 JSON 확인</summary><pre>" +
+      html(text) +
+      "</pre></details>" +
+      '<label for="ownerToken"><strong>agoo2 전용 GitHub 토큰</strong></label>' +
+      '<input id="ownerToken" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="github_pat_…">' +
+      '<p class="hint"><a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer">Fine-grained token 발급</a> 시 3g-studio-web 저장소만 선택하고 Contents에 Read and write를 허용하세요. 토큰은 이번 요청에만 사용합니다.</p>' +
+      '<label class="check"><input type="checkbox" id="confirmPublic">선택한 형식을 공개 설정으로 덮어씁니다.</label>' +
+      '<p id="publishStatus" role="status"></p>' +
+      '<div class="buttons flex"><button id="cancelPublish">취소</button><button id="publishPreset" class="primary" disabled>덮어쓰기</button></div>',
+  );
+  const token = $("ownerToken"),
+    send = $("publishPreset"),
+    check = $("confirmPublic"),
+    cancel = $("cancelPublish"),
+    status = $("publishStatus");
+  const validate = () => {
+    send.disabled = !check.checked || !token.value.trim();
+  };
+  token.oninput = check.onchange = validate;
+  const dialog = $("dialog");
+  cancel.onclick = close;
+  token.focus();
+  send.onclick = async () => {
+    if (send.disabled || !dialog.open) return;
+    const key = token.value.trim();
+    token.value = "";
+    send.disabled =
+      check.disabled =
+      token.disabled =
+      cancel.disabled =
+      $("close").disabled =
+        true;
+    dialog.oncancel = (e) => e.preventDefault();
+    status.textContent = "소유자 확인 및 저장 중…";
+    try {
+      await replacePreset(entry.file, latest.sha, text, key);
+      library.set(entry.file, text);
+      message(
+        "GitHub 저장 완료",
+        entry.name +
+          " 형식을 변경했습니다. 현재 탭에는 즉시 적용됩니다. 다른 사용자에게는 GitHub Pages 배포 후 표시됩니다.",
+      );
+    } catch (err) {
+      status.textContent =
+        err.message + " 저장 여부가 불분명하면 GitHub 기록을 확인하세요.";
+    } finally {
+      dialog.oncancel = null;
+      check.disabled =
+        token.disabled =
+        cancel.disabled =
+        $("close").disabled =
+          false;
+      check.checked = false;
+      validate();
+    }
+  };
+}
+async function saveLocalDesign() {
   const name = baseName() + "_Style.json";
   try {
     await write(await saveTarget(name), name, serialize(), "application/json");
@@ -1544,7 +1727,7 @@ $("mode").onclick = () =>
           () =>
             message(
               "내 PC에서 처리",
-              "열어 본 Excel 파일과 그래프는 서버로 전송하지 않습니다. 마지막 디자인은 이 브라우저에 저장합니다. 표는 탭을 닫으면 사라집니다.",
+              "Excel 파일과 그래프는 이 브라우저에서 처리합니다. 마지막 디자인은 이 브라우저에 저장합니다. GitHub에 덮어쓰기를 확인한 경우에만 디자인 설정을 공개합니다. 표는 탭을 닫으면 사라집니다.",
             ),
         ],
       ]),
@@ -1601,7 +1784,7 @@ $("more").onclick = () =>
       "",
       () =>
         message(
-          "3G Studio Web · v1.6",
+          "3G Studio Web · v" + catalog.version,
           "Ctrl+O  Excel 열기\nCtrl+V  복사한 셀 붙여넣기\nF2 또는 두 번 클릭  셀 편집\n드래그  범위 선택\nCtrl+Z / Ctrl+Y  실행 취소 / 다시 실행\nCtrl+S  Excel 사본 저장\nCtrl+Shift+S  이미지 저장\nF5  그래프 갱신\nF11  데이터 표 접기 / 펼치기\n\n저장 위치를 직접 선택하려면 브라우저 다운로드 설정에서 저장 전 위치 확인을 켜세요.",
         ),
     ],
@@ -1639,7 +1822,7 @@ $("reset").onclick = () => {
 $("undo").onclick = () => restore(timeline, future);
 $("redo").onclick = () => restore(future, timeline);
 $("designSave").onclick = designSave;
-$("designLoad").onclick = () => $("design").click();
+$("designLoad").onclick = chooseDesign;
 $("design").onchange = async (e) => {
   const f = e.target.files[0];
   e.target.value = "";
