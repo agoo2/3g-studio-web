@@ -147,6 +147,34 @@ def render(data, s, dpi=100):
         return _draw(data, s, dpi)
 
 
+def smooth_line(x, y, logx=False, logy=False):
+    """Shape-preserving cubic Hermite interpolation in displayed axis coordinates."""
+    if len(x) < 3:
+        return x, y, 1
+    u = np.log(x) if logx else x
+    v = np.log(y) if logy else y
+    dx, dy = np.diff(u), np.diff(v)
+    with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
+        slope = dy / dx
+        left, right = slope[:-1], slope[1:]
+        a, b = np.abs(dx[:-1]), np.abs(dx[1:])
+        valid = np.isfinite(left) & np.isfinite(right) & (dx[:-1] * dx[1:] > 0)
+        # Flatten local extrema. Do not bend across gaps or repeated X values.
+        mid = np.where(left * right > 0, 3 * (a + b) / ((2*b+a)/left + (b+2*a)/right), 0)
+        start, end = dy.copy(), dy.copy()
+        start[1:] = np.where(valid, mid * dx[1:], dy[1:])
+        end[:-1] = np.where(valid, mid * dx[:-1], dy[:-1])
+        steps = max(2, min(32, 100000 // len(x)))
+        t = np.arange(steps) / steps
+        xx = u[:-1, None] + dx[:, None] * t
+        yy = (v[:-1, None] + dy[:, None] * t*t*(3-2*t)
+              + start[:, None] * t*(1-t)**2 - end[:, None] * t*t*(1-t))
+        xx = np.append(np.exp(xx) if logx else xx, x[-1])
+        yy = np.append(np.exp(yy) if logy else yy, y[-1])
+    xx[::steps], yy[::steps] = x, y
+    return xx, yy, steps
+
+
 def visible_indices(x, y, blocks=3200):
     """Keep endpoints, XY extremes and gaps per block in original order."""
     if len(y) <= 50000:
@@ -462,6 +490,9 @@ def _draw(data, s, dpi):
                 zorder=4,
             )
         else:
+            stride = 1
+            if k == "꺾은선" and o.get("smooth"):
+                vx, vy, stride = smooth_line(vx, vy, s["logx"], s["logy"])
             if k == "영역":
                 a.fill_between(vx, vy, alpha=0.21, color=c, zorder=2)
             (item,) = a.plot(
@@ -472,7 +503,7 @@ def _draw(data, s, dpi):
                 linewidth=lw,
                 linestyle=ls,
                 marker=marker,
-                markevery=max(1, len(vy) // 90) if len(x) > 50000 else 1,
+                markevery=stride * (max(1, len(visible) // 90) if len(x) > 50000 else 1),
                 markersize=lw + 4,
                 markeredgecolor=bg,
                 markeredgewidth=1.2,

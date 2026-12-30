@@ -277,7 +277,7 @@ def native(sheet, data, s, fig):
             ser.marker = Marker(symbol=marker or ("circle" if k == "산점도" else None), size=6)
             ser.marker.graphicalProperties.solidFill = c
             ser.marker.graphicalProperties.line.solidFill = c
-            ser.smooth = False
+            ser.smooth = k == "꺾은선" and bool(o.get("smooth"))
         elif pie:
             pal = PALETTES[s["palette"]]
             ser.dPt = [

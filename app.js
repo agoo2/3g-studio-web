@@ -841,9 +841,9 @@ function panel() {
   const hint = (t) => '<p class="hint">' + t + "</p>";
   const attr = (k, disabled) =>
     ' data-k="' + k + '" ' + (disabled ? "disabled" : "");
-  const check = (k, t) =>
+  const check = (k, t, disabled = false) =>
     '<label class="check"><input type="checkbox" ' +
-    attr(k) +
+    attr(k, disabled) +
     (val(k) ? " checked" : "") +
     ">" +
     t +
@@ -1026,6 +1026,13 @@ function panel() {
           check("right", "보조 Y축 사용"),
           rule,
           section("선과 마커"),
+          check(
+            "smooth",
+            "부드러운 곡선",
+            (s.kind === "혼합형"
+              ? opt.kind || (chosen[0] === focus ? "막대" : "꺾은선")
+              : s.kind) !== "꺾은선",
+          ),
           pair("선 모양", pick("dash", catalog.dashes, false, "실선")),
           pair("선 두께", num("lw", 0.2, 15, 0.2)),
           pair("마커", pick("marker", catalog.markers)),
@@ -1326,6 +1333,7 @@ function parseDesign(text) {
             "lw",
             "kind",
             "right",
+            "smooth",
             "errval",
             "error",
           ].includes(k) && ["string", "number", "boolean"].includes(typeof v),
