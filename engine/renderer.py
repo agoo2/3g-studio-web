@@ -147,32 +147,133 @@ def render(data, s, dpi=100):
         return _draw(data, s, dpi)
 
 
-def smooth_line(x, y, logx=False, logy=False):
-    """Shape-preserving cubic Hermite interpolation in displayed axis coordinates."""
-    if len(x) < 3:
-        return x, y, 1
-    u = np.log(x) if logx else x
-    v = np.log(y) if logy else y
-    dx, dy = np.diff(u), np.diff(v)
-    with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
-        slope = dy / dx
-        left, right = slope[:-1], slope[1:]
-        a, b = np.abs(dx[:-1]), np.abs(dx[1:])
-        valid = np.isfinite(left) & np.isfinite(right) & (dx[:-1] * dx[1:] > 0)
-        # Flatten local extrema. Do not bend across gaps or repeated X values.
-        mid = np.where(left * right > 0, 3 * (a + b) / ((2*b+a)/left + (b+2*a)/right), 0)
-        start, end = dy.copy(), dy.copy()
-        start[1:] = np.where(valid, mid * dx[1:], dy[1:])
-        end[:-1] = np.where(valid, mid * dx[:-1], dy[:-1])
-        steps = max(2, min(32, 100000 // len(x)))
-        t = np.arange(steps) / steps
-        xx = u[:-1, None] + dx[:, None] * t
-        yy = (v[:-1, None] + dy[:, None] * t*t*(3-2*t)
-              + start[:, None] * t*(1-t)**2 - end[:, None] * t*t*(1-t))
-        xx = np.append(np.exp(xx) if logx else xx, x[-1])
-        yy = np.append(np.exp(yy) if logy else yy, y[-1])
-    xx[::steps], yy[::steps] = x, y
-    return xx, yy, steps
+def curve_options(opt):
+    """Use an empty interval for automatic sampling. Strength is a percentage."""
+    raw = str(opt.get("smoothStep", "")).strip()
+    try:
+        step = float(raw) if raw else None
+        strength = float(opt.get("smoothStrength", 100))
+    except (TypeError, ValueError, OverflowError):
+        raise ValueError("보간 간격은 양수, 곡선 강도는 0~100으로 입력하세요.") from None
+    if step is not None and (not math.isfinite(step) or step <= 0):
+        raise ValueError("보간 간격은 0보다 큰 숫자로 입력하거나 비워 두세요.")
+    if not 0 <= strength <= 100 or not strength.is_integer():
+        raise ValueError("곡선 강도는 0~100으로 입력하세요.")
+    return step, strength
+
+
+def check_curve_x(x):
+    if not np.isfinite(x).all() or not (
+        np.all(x[1:] > x[:-1]) or np.all(x[1:] < x[:-1])
+    ):
+        raise ValueError("PCHIP 보간에는 중복 없이 오름차순 또는 내림차순인 X값이 필요합니다.")
+
+
+def sample_grid(x, step, preview=False):
+    """Uniform grid in original X units. Always include the last measurement."""
+    check_curve_x(x)
+    if len(x) < 2:
+        return x.copy()
+    span = float(abs(x[-1] - x[0]))
+    limit = 1048575  # leave one row for the Excel header
+    if step is None:
+        # Keep every original knot for automatic sampling, even on a nonuniform X axis.
+        n = min(10, (limit - 1) // (len(x) - 1))
+        if n == 0:
+            raise ValueError("보간 시트에 헤더가 들어갈 수 있도록 범위를 줄여 주세요.")
+        return np.append(np.linspace(x[:-1], x[1:], n, endpoint=False, axis=1), x[-1])
+    ratio = span / step
+    if not math.isfinite(ratio) or ratio > limit - 1 + 1e-8:
+        raise ValueError("보간값이 Excel의 행 한도를 넘습니다. 간격을 늘리거나 범위를 줄이세요.")
+    nearest = round(ratio)
+    count = max(1, nearest if abs(ratio-nearest) < 1e-8 else math.ceil(ratio))
+    stride = max(1, math.ceil(count / 100000)) if preview else 1
+    points = x[0] + math.copysign(step, x[-1]-x[0]) * np.arange(0, count, stride)
+    points = np.append(points, x[-1])
+    # Align round-off at nominal knots (e.g. 3 * 0.1 versus 0.3).
+    asc = x if x[0] < x[-1] else x[::-1]
+    j = np.clip(np.searchsorted(asc, points), 1, len(x)-1)
+    near = np.where(abs(points-asc[j]) < abs(points-asc[j-1]), asc[j], asc[j-1])
+    tolerance = np.minimum(step*1e-7, 8*np.spacing(np.maximum(abs(points), span)))
+    points = np.where(abs(points-near) <= tolerance, near, points)
+    if not np.all(np.diff(points) * np.sign(x[-1]-x[0]) > 0):
+        raise ValueError("X값에 비해 보간 간격이 너무 작습니다. 간격을 늘려 주세요.")
+    return points
+
+
+def pchip_values(x, y, points, strength=100):
+    """PCHIP on ordered source samples, blended with linear interpolation.
+
+    Only inspect neighbours of requested intervals. Missing Y values split the
+    data into independent runs. Derivatives at run boundaries use one-sided
+    three-point slopes, capped to keep each interval within its endpoint values.
+    """
+    if len(x) == 1:
+        return np.where(points == x[0], y[0], np.nan)
+    if x[0] > x[-1]:
+        x, y = x[::-1], y[::-1]
+    i = np.clip(np.searchsorted(x, points, side="right") - 1, 0, len(x)-2)
+    h = x[i+1] - x[i]
+    lo, hi = y[i], y[i+1]
+    t = (points-x[i]) / h
+    delta = hi-lo
+    secant = delta/h
+    linear = lo + t*delta
+
+    def neighbor(j):
+        k = np.clip(j, 0, len(x)-2)
+        width = x[k+1]-x[k]
+        return width, np.where(j == k, (y[k+1]-y[k])/width, np.nan)
+
+    def tangent(adjacent, opposite):
+        a, da = adjacent
+        b, db = opposite
+        with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
+            middle = 3*(a+h) / ((2*h+a)/da + (h+2*a)/secant)
+            middle = np.where(da*secant > 0, middle, 0)
+            outer = ((2*h+b)*secant - h*db)/(h+b)
+            outer = np.sign(secant)*np.clip(np.sign(secant)*outer, 0, 3*np.abs(secant))
+            return np.where(np.isfinite(da), middle, np.where(np.isfinite(db), outer, secant))
+
+    values = linear
+    if strength:
+        before, after = neighbor(i-1), neighbor(i+1)
+        m0, m1 = tangent(before, after), tangent(after, before)
+        correction = t*(1-t)*((1-t)*(h*m0-delta) + t*(delta-h*m1))
+        values = linear + (strength/100)*correction
+    # Recover exact knots even beside a gap and never extrapolate.
+    values = np.where(points == x[i], lo, np.where(points == x[i+1], hi, values))
+    return np.where((points < x[0]) | (points > x[-1]), np.nan, values)
+
+
+def smooth_line(x, y, visible, opt, categorical=False):
+    """Merge original marker coordinates into the display grid only."""
+    step, strength = curve_options(opt)
+    knots = x[visible]
+    if len(knots) < 2:
+        return knots, y[visible], 1
+    n = max(2, min(32, 100000 // len(knots)))
+    base = np.append(np.linspace(knots[:-1], knots[1:], n, endpoint=False, axis=1), knots[-1])
+    if step is None:
+        check_curve_x(x)
+        points = base
+        markers = np.arange(len(knots))*n
+    else:
+        # A coarse export grid must not flatten the preview between measurements.
+        points = np.union1d(sample_grid(x, step, preview=True), base)
+        markers = np.searchsorted(points, knots)
+        if x[-1] < x[0]:
+            points = points[::-1]
+            markers = len(points)-1-markers
+    values = pchip_values(x, y, points, strength)
+    if categorical:
+        # A mixed bar/line chart uses equally spaced category centres.
+        xp = np.arange(1, len(x)+1, dtype=float)
+        points = (np.interp(points, x, xp) if x[0] < x[-1]
+                  else np.interp(points, x[::-1], xp[::-1]))
+    if len(x) > 50000:
+        markers = markers[::max(1, len(knots)//90)]
+    return points, values, markers
 
 
 def visible_indices(x, y, blocks=3200):
@@ -490,9 +591,12 @@ def _draw(data, s, dpi):
                 zorder=4,
             )
         else:
-            stride = 1
+            markers = max(1, len(vy) // 90) if len(x) > 50000 else 1
             if k == "꺾은선" and o.get("smooth"):
-                vx, vy, stride = smooth_line(vx, vy, s["logx"], s["logy"])
+                if data["x"] is None and (o.get("smoothStep") or o.get("smoothExport")):
+                    raise ValueError("보간 간격 지정과 보간값 저장에는 숫자 X축이 필요합니다.")
+                numeric = np.asarray(data["x"], float) if data["x"] is not None else x
+                vx, vy, markers = smooth_line(numeric, y, visible, o, has_bar)
             if k == "영역":
                 a.fill_between(vx, vy, alpha=0.21, color=c, zorder=2)
             (item,) = a.plot(
@@ -503,7 +607,7 @@ def _draw(data, s, dpi):
                 linewidth=lw,
                 linestyle=ls,
                 marker=marker,
-                markevery=stride * (max(1, len(visible) // 90) if len(x) > 50000 else 1),
+                markevery=markers,
                 markersize=lw + 4,
                 markeredgecolor=bg,
                 markeredgewidth=1.2,

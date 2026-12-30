@@ -707,6 +707,7 @@ function change(k, value, series = false) {
   if (
     [
       "kind",
+      "smooth",
       "theme",
       "palette",
       "trend",
@@ -830,6 +831,10 @@ function panel() {
   const isSer = tab === 2;
   if (isSer && !chosen.includes(focus)) focus = chosen[0] || "";
   const opt = s.options[focus] || {};
+  const isLine =
+    (s.kind === "혼합형"
+      ? opt.kind || (chosen[0] === focus ? "막대" : "꺾은선")
+      : s.kind) === "꺾은선";
   const val = (k, fallback = s[k]) => (isSer ? (opt[k] ?? fallback) : s[k]);
   const section = (t) => "<h3>" + t + "</h3>";
   const pair = (t, widget) =>
@@ -1026,13 +1031,27 @@ function panel() {
           check("right", "보조 Y축 사용"),
           rule,
           section("선과 마커"),
-          check(
-            "smooth",
-            "부드러운 곡선",
-            (s.kind === "혼합형"
-              ? opt.kind || (chosen[0] === focus ? "막대" : "꺾은선")
-              : s.kind) !== "꺾은선",
-          ),
+          check("smooth", "부드러운 곡선", !isLine),
+          ...(isLine && opt.smooth
+            ? [
+                pair(
+                  "곡선 강도",
+                  '<div class="curveLevel"><input type="range" aria-label="곡선 강도" id="curveSlider" min="0" max="100" value="' +
+                    html(opt.smoothStrength ?? 100) +
+                    '"><input type="number" aria-label="곡선 강도 퍼센트" data-k="smoothStrength" min="0" max="100" value="' +
+                    html(opt.smoothStrength ?? 100) +
+                    '"><span>%</span></div>',
+                ),
+                pair(
+                  "보간 간격",
+                  input("smoothStep", "자동  ·  예) 0.1", false, ""),
+                ),
+                check("smoothExport", "Excel에 보간값 저장"),
+                hint(
+                  "0%는 직선, 100%는 PCHIP입니다. 간격은 원래 X축 단위이며 비우면 자동입니다.",
+                ),
+              ]
+            : []),
           pair("선 모양", pick("dash", catalog.dashes, false, "실선")),
           pair("선 두께", num("lw", 0.2, 15, 0.2)),
           pair("마커", pick("marker", catalog.markers)),
@@ -1129,6 +1148,12 @@ function panel() {
     choiceList();
   }
   if ($("series")) {
+    if ($("curveSlider")) {
+      $("curveSlider").oninput = (e) => {
+        host.querySelector('[data-k="smoothStrength"]').value = e.target.value;
+        change("smoothStrength", Number(e.target.value), true);
+      };
+    }
     $("series").value = focus;
     $("series").onchange = (e) => {
       focus = e.target.value;
@@ -1161,9 +1186,10 @@ function panel() {
       if (el.type === "number") {
         if (!el.value || !Number.isFinite(el.valueAsNumber)) return;
         const v = Math.min(+el.max, Math.max(+el.min, el.valueAsNumber));
+        if (k === "smoothStrength") $("curveSlider").value = Math.round(v);
         change(
           k,
-          ["rotate", "xevery", "degree", "size"].includes(k)
+          ["rotate", "xevery", "degree", "size", "smoothStrength"].includes(k)
             ? Math.round(v)
             : v,
           isSer,
@@ -1179,7 +1205,9 @@ function panel() {
     else el.oninput = update;
     if (el.type === "number")
       el.onblur = () => {
-        el.value = isSer ? (s.options[focus]?.[k] ?? s[k]) : s[k];
+        el.value = isSer
+          ? (s.options[focus]?.[k] ?? (k === "smoothStrength" ? 100 : s[k]))
+          : s[k];
       };
   });
   host.querySelectorAll("[data-step]").forEach(
@@ -1319,6 +1347,16 @@ function parseDesign(text) {
       ("color" in opt && !color(opt.color)) ||
       ("dash" in opt && !catalog.dashes.includes(opt.dash)) ||
       ("marker" in opt && !catalog.markers.includes(opt.marker)) ||
+      ("smoothStrength" in opt &&
+        (!Number.isInteger(opt.smoothStrength) ||
+          opt.smoothStrength < 0 ||
+          opt.smoothStrength > 100)) ||
+      ("smoothStep" in opt &&
+        String(opt.smoothStep).trim() &&
+        !(
+          Number.isFinite(Number(opt.smoothStep)) && Number(opt.smoothStep) > 0
+        )) ||
+      ("smoothExport" in opt && typeof opt.smoothExport !== "boolean") ||
       ("lw" in opt && !(Number.isFinite(opt.lw) && opt.lw > 0 && opt.lw <= 30))
     )
       issue();
@@ -1334,6 +1372,9 @@ function parseDesign(text) {
             "kind",
             "right",
             "smooth",
+            "smoothStrength",
+            "smoothStep",
+            "smoothExport",
             "errval",
             "error",
           ].includes(k) && ["string", "number", "boolean"].includes(typeof v),

@@ -466,6 +466,22 @@ aside {
   width: 100%;
   height: 100%;
 }
+.curveLevel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 55px auto;
+  align-items: center;
+  gap: 4px;
+}
+.curveLevel input[type="range"] {
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--blue);
+  cursor: pointer;
+}
+.curveLevel input[type="number"] {
+  padding-inline: 4px;
+}
 .stroke {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 29px;

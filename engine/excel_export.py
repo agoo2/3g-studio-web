@@ -2,7 +2,8 @@
 import io
 import math
 import numpy as np
-from renderer import visible_indices, x_tick_mode
+from renderer import visible_indices, x_tick_mode, curve_options, pchip_values, sample_grid
+from itertools import zip_longest
 from openpyxl.chart.text import RichText
 from openpyxl.drawing.text import CharacterProperties, Paragraph, ParagraphProperties, Font
 from openpyxl.drawing.line import LineProperties
@@ -19,6 +20,7 @@ import zipfile
 from pathlib import Path
 from lxml import etree as xml
 from openpyxl import Workbook
+from openpyxl.utils import get_column_letter
 from openpyxl.drawing.image import Image
 from openpyxl.chart import LineChart, BarChart, AreaChart, ScatterChart, PieChart, Series, Reference
 from openpyxl.chart.data_source import AxDataSource, StrRef, StrData, StrVal, NumData, NumVal
@@ -28,7 +30,7 @@ from openpyxl.chart.shapes import GraphicalProperties
 from openpyxl.chart.series import DataPoint
 from openpyxl.chart.marker import Marker
 from renderer import color, kind_for, dimensions, PALETTES
-from data_io import destination, number
+from data_io import destination, number, fieldname
 
 
 class FullReference(Reference):
@@ -277,7 +279,7 @@ def native(sheet, data, s, fig):
             ser.marker = Marker(symbol=marker or ("circle" if k == "산점도" else None), size=6)
             ser.marker.graphicalProperties.solidFill = c
             ser.marker.graphicalProperties.line.solidFill = c
-            ser.smooth = k == "꺾은선" and bool(o.get("smooth"))
+            ser.smooth = k == "꺾은선" and bool(o.get("smooth")) and float(o.get("smoothStrength", 100)) > 0
         elif pie:
             pal = PALETTES[s["palette"]]
             ser.dPt = [
@@ -312,7 +314,7 @@ def encode(root):
     return xml.tostring(root, encoding="UTF-8", xml_declaration=True, standalone=True)
 
 
-def graft(src, dst, extra, title, snapshot=None):
+def graft(src, dst, extra, title, snapshot=None, interpolated=None):
     # Only three package manifests change. Old worksheet bytes are never re-serialized.
     bookname, relname, typename = "xl/workbook.xml", "xl/_rels/workbook.xml.rels", "[Content_Types].xml"
     book, rels, types = [parse(src.read(n)) for n in (bookname, relname, typename)]
@@ -347,20 +349,27 @@ def graft(src, dst, extra, title, snapshot=None):
         xml.SubElement(rels, rels[0].tag, Id=rid, Type=rn + "/worksheet", Target=path[3:])
         return path
 
-    if snapshot:
-        data_sheet = attach_sheet(snapshot)
+    streams = {}
+
+    def stream_sheet(index, sheet_name):
+        data_sheet = attach_sheet(sheet_name)
+        streams[data_sheet] = f"xl/worksheets/sheet{index}.xml"
         xml.SubElement(
             types,
             "{" + xml.QName(types).namespace + "}Override",
             PartName="/" + data_sheet,
             ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml",
         )
+    if snapshot:
+        stream_sheet(1, snapshot)
     mapping = {
         "xl/worksheets/sheet2.xml": attach_sheet(title),
         "xl/drawings/drawing1.xml": fresh("xl/drawings/drawing{}.xml"),
         "xl/charts/chart1.xml": fresh("xl/charts/chart{}.xml"),
         "xl/media/image1.png": fresh("xl/media/image{}.png"),
     }
+    if interpolated:
+        stream_sheet(3, interpolated)
     files = {}
     manifest = parse(extra.read(typename))
     for old, new in mapping.items():
@@ -391,10 +400,8 @@ def graft(src, dst, extra, title, snapshot=None):
             if info.filename not in files:
                 with src.open(info) as inp, out.open(copy(info), "w") as dest:
                     shutil.copyfileobj(inp, dest, 1024 * 1024)
-        if snapshot:
-            with extra.open("xl/worksheets/sheet1.xml") as inp, out.open(
-                data_sheet, "w", force_zip64=True
-            ) as dest:
+        for data_sheet, original in streams.items():
+            with extra.open(original) as inp, out.open(data_sheet, "w", force_zip64=True) as dest:
                 shutil.copyfileobj(inp, dest, 1024 * 1024)
         for name, content in files.items():
             out.writestr(name, content)
@@ -437,13 +444,58 @@ def compact_chart(graph, data, s, fig):
     return native(graph, compact, settings, fig)
 
 
+def interpolation_sheet(wb, used, matrix, data, s, selected):
+    """Store each selected series as one X/Y pair, even for different intervals."""
+    if data["x"] is None:
+        raise ValueError("보간값 저장에는 숫자 X축이 필요합니다.")
+    x = np.asarray(data["x"], float)
+    grids = {}
+    for item in selected:
+        step, _ = curve_options(item["opt"])
+        if step not in grids:
+            grids[step] = sample_grid(x, step)
+
+    def samples(item):
+        step, strength = curve_options(item["opt"])
+        y = np.asarray(item["y"], float)
+        grid = grids[step]
+        for start in range(0, len(grid), 8192):
+            block = grid[start:start+8192]
+            values = pchip_values(x, y, block, strength)
+            for pos, value in zip(block, values):
+                yield float(pos), float(value) if math.isfinite(value) else None
+
+    n = 1
+    while f"보간값_{n:02}" in used:
+        n += 1
+    ws = wb.create_sheet(f"보간값_{n:02}")
+    ws.freeze_panes = "A2"
+    xname = fieldname(matrix, s, s["x"]) if s["x"] >= 0 else "순번"
+    header = []
+    for item in selected:
+        for title in (xname or (s["xtitle"] if s["show_x"] else "X"), item["name"]):
+            cell = WriteOnlyCell(ws, value=title)
+            cell.data_type = "s"
+            header.append(cell)
+            ws.column_dimensions[get_column_letter(len(header))].width = max(18, min(42, len(title)+4))
+    ws.append(header)
+    for row in zip_longest(*(samples(d) for d in selected), fillvalue=(None, None)):
+        ws.append([v for pair in row for v in pair])
+    return ws.title
+
+
 def save_excel(path, source, sheet, matrix, data, s, fig, editable):
     suffix = Path(source).suffix.lower() if source else ".xlsx"
     if Path(path).suffix.lower() != suffix:
         raise ValueError("파일 확장자는 " + suffix + " 형식이어야 합니다.")
     with destination(path, source) as tmp:
         edited = bool(source and isinstance(matrix, EditedSheet))
-        wb = Workbook(write_only=not source or edited)
+        selected = [
+            d for i, d in enumerate(data["series"])
+            if kind_for(s, i, d["opt"]) == "꺾은선"
+            and d["opt"].get("smooth") and d["opt"].get("smoothExport")
+        ]
+        wb = Workbook(write_only=not source or edited or bool(selected))
         ws = wb.create_sheet() if wb.write_only else wb.active
         ws.title = sheet
         snapshot = None
@@ -517,11 +569,12 @@ def save_excel(path, source, sheet, matrix, data, s, fig, editable):
             pic = Image(buf)
             pic.width, pic.height = w * 96, h * 96
             graph.add_image(pic, "B2")
+        interpolated = interpolation_sheet(wb, used, matrix, data, s, selected) if selected else None
         if source:
             with TemporaryFile() as pack:
                 wb.save(pack)
                 with zipfile.ZipFile(source) as src, zipfile.ZipFile(pack) as extra:
-                    graft(src, tmp, extra, graph.title, snapshot)
+                    graft(src, tmp, extra, graph.title, snapshot, interpolated)
         else:
             wb.save(tmp)
 
